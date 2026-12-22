@@ -1,0 +1,1 @@
+//! MonsterTemplates and CampaignMonsters tables.
