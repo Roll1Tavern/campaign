@@ -1,0 +1,1 @@
+//! Encounters and EncounterMonsters tables.

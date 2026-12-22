@@ -1,0 +1,1 @@
+//! CampaignCharacters and CampaignStats tables.
