@@ -1,5 +1,5 @@
 use axum::{http::StatusCode, response::IntoResponse};
-use campaing::errors::ApiError;
+use campaign::errors::ApiError;
 use http_body_util::BodyExt;
 
 async fn into_parts(error: ApiError) -> (StatusCode, String, serde_json::Value) {

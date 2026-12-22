@@ -1,4 +1,4 @@
-# campaing
+# campaign
 
 Roll1Tavern microservice that stores everything that changes during play: campaigns, each character's progress, stats and inventory, homebrew content, monsters, combats and the DM's story.
 

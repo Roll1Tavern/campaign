@@ -1,4 +1,4 @@
-use campaing::{config::Config, router::create_router};
+use campaign::{config::Config, router::create_router};
 
 #[tokio::main]
 async fn main() {
@@ -12,7 +12,7 @@ async fn main() {
         .await
         .expect("failed to bind address");
 
-    tracing::info!(address = %config.address(), "campaing listening");
+    tracing::info!(address = %config.address(), "campaign listening");
 
     axum::serve(listener, create_router())
         .await

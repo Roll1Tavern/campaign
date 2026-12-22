@@ -1,7 +1,7 @@
 use std::error::Error;
 
 use axum::{http::StatusCode, response::IntoResponse};
-use campaing::{
+use campaign::{
     errors::ApiError, repositories::error::RepositoryError, services::error::ServiceError,
 };
 use http_body_util::BodyExt;
