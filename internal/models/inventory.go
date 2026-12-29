@@ -1,0 +1,2 @@
+// Inventory tables.
+package models

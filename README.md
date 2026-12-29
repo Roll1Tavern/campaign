@@ -6,13 +6,13 @@ The data model is documented in [docs/fields-and-types.md](docs/fields-and-types
 
 ## Requirements
 
-- [rustup](https://rustup.rs). The Rust version is pinned in `rust-toolchain.toml`; run `rustup toolchain install` once inside the repo to install it.
+- [Go](https://go.dev/dl/). The minimum Go version is declared in `go.mod`.
 
 ## Running
 
 ```sh
 cp .env.example .env   # optional: defaults are HOST=0.0.0.0 and PORT=8081
-cargo run
+go run ./cmd/campaign
 curl localhost:8081/health   # {"status":"ok"}
 ```
 
@@ -28,19 +28,20 @@ Environment variables:
 The same checks run in CI on every pull request:
 
 ```sh
-cargo fmt --check
-cargo clippy --all-targets -- -D warnings
-cargo test
+test -z "$(gofmt -l .)"
+go vet ./...
+go test ./...
 ```
 
 ## Project structure
 
 ```
-src/
-├── main.rs           # reads config and starts the server
-├── router.rs         # registers routes and wires the layers together
-├── config.rs         # environment configuration
-├── errors.rs         # ApiError, rendered as Problem Details (RFC 9457)
+cmd/campaign/
+└── main.go           # reads config and starts the server
+internal/
+├── router/           # registers routes and wires the layers together
+├── config/           # environment configuration
+├── api/              # APIError, rendered as Problem Details (RFC 9457)
 ├── controllers/      # HTTP handlers, grouped by request, not by table
 ├── services/         # business logic, one per domain; services may call each other
 ├── repositories/     # data access, one per domain
@@ -51,28 +52,37 @@ A request flows `router → controller → service(s) → repository`. A control
 
 ### Errors
 
-Each layer has its own error type and converts into the one above with `?`:
+Each layer has its own error type and converts into the one above:
 
-| Layer        | Type              | Describes                                   | Lives in                    |
-| ------------ | ----------------- | ------------------------------------------- | --------------------------- |
-| Repository   | `RepositoryError` | Technical failures: not found, database     | `src/repositories/error.rs` |
-| Service      | `ServiceError`    | Business failures: not found, validation    | `src/services/error.rs`     |
-| HTTP         | `ApiError`        | Status code and response body               | `src/errors.rs`             |
+| Layer      | Type                                                  | Describes                                | Lives in                          |
+| ---------- | ----------------------------------------------------- | ---------------------------------------- | --------------------------------- |
+| Repository | `ErrNotFound`, `ErrDatabase`, `DatabaseError`         | Technical failures: not found, database  | `internal/repositories/errors.go` |
+| Service    | `NotFoundError`, `ValidationError`, `RepositoryError` | Business failures: not found, validation | `internal/services/errors.go`     |
+| HTTP       | `APIError`                                            | Status code and response body            | `internal/api/errors.go`          |
 
-```rust
-// repository → service: automatic via #[from]
-let spell = repository.find(id)?;
+```go
+// repository → service: wrap with services.WrapRepositoryError
+spell, err := repository.Find(id)
+if err != nil {
+    return services.WrapRepositoryError(err)
+}
 
-// service → HTTP: automatic via From<ServiceError> for ApiError
-async fn get_spell(Path(id): Path<String>) -> Result<Json<Spell>, ApiError> {
-    Ok(Json(spells::get_spell(&id)?))
+// service → HTTP: translate and write with api.WriteServiceError
+func GetSpell(w http.ResponseWriter, r *http.Request) {
+    spell, err := services.GetSpell(r.PathValue("id"))
+    if err != nil {
+        api.WriteServiceError(w, err)
+        return
+    }
+    w.Header().Set("Content-Type", "application/json")
+    _ = json.NewEncoder(w).Encode(spell)
 }
 ```
 
-`ApiError` is rendered as `application/problem+json`:
+`APIError` is rendered as `application/problem+json`:
 
 ```json
 { "type": "about:blank", "title": "Not Found", "status": 404, "detail": "spell 'fire-bolt' not found" }
 ```
 
-Internal failures are logged with their full cause chain and returned to the client as a generic 500, so database details never leak. Logs use `tracing`; the default level is `info`; set `RUST_LOG` (for example `RUST_LOG=debug`) to change it.
+Internal failures are logged with their full cause chain and returned to the client as a generic 500, so database details never leak. Logs use `log/slog`; the default level is `info`; set `LOG_LEVEL` (for example `LOG_LEVEL=debug`) to change it.
