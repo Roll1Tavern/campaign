@@ -10,7 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"strings"
+	"runtime/debug"
 
 	"github.com/gin-gonic/gin"
 
@@ -37,8 +37,17 @@ type problemDetails struct {
 	Detail string `json:"detail"`
 }
 
-// WriteError writes an APIError as application/problem+json and aborts the request.
-func WriteError(c *gin.Context, apiErr APIError) {
+// WriteError writes err as application/problem+json and aborts the request.
+//
+// An APIError (or an error wrapping one) is written as is. Any other error is
+// treated as a service error: NotFoundError becomes 404, ValidationError 400,
+// and anything else a 500 whose cause is logged but never sent to the client.
+func WriteError(c *gin.Context, err error) {
+	var apiErr APIError
+	if !errors.As(err, &apiErr) {
+		apiErr = fromServiceError(err)
+	}
+
 	detail := apiErr.Detail
 	if apiErr.Status == http.StatusInternalServerError {
 		detail = "An unexpected error occurred"
@@ -49,14 +58,14 @@ func WriteError(c *gin.Context, apiErr APIError) {
 		title = "Unknown Error"
 	}
 
-	body, err := json.Marshal(problemDetails{
+	body, marshalErr := json.Marshal(problemDetails{
 		Type:   "about:blank",
 		Title:  title,
 		Status: apiErr.Status,
 		Detail: detail,
 	})
-	if err != nil {
-		slog.Error("failed to encode problem details", "error", err)
+	if marshalErr != nil {
+		slog.Error("failed to encode problem details", "error", marshalErr)
 		c.AbortWithStatus(http.StatusInternalServerError)
 		return
 	}
@@ -65,8 +74,7 @@ func WriteError(c *gin.Context, apiErr APIError) {
 	c.Data(apiErr.Status, problemContentType, body)
 }
 
-// FromServiceError converts a service-layer error into an APIError.
-func FromServiceError(err error) APIError {
+func fromServiceError(err error) APIError {
 	var notFoundErr *services.NotFoundError
 	if errors.As(err, &notFoundErr) {
 		return APIError{Status: http.StatusNotFound, Detail: notFoundErr.Error()}
@@ -77,13 +85,8 @@ func FromServiceError(err error) APIError {
 		return APIError{Status: http.StatusBadRequest, Detail: validationErr.Error()}
 	}
 
-	slog.Error("internal error", "error", errorChain(err))
+	slog.Error("internal error", "error", err)
 	return APIError{Status: http.StatusInternalServerError}
-}
-
-// WriteServiceError translates a service error and writes the HTTP response.
-func WriteServiceError(c *gin.Context, err error) {
-	WriteError(c, FromServiceError(err))
 }
 
 // NoRoute answers requests to unknown paths with a 404 Problem Details response.
@@ -102,18 +105,14 @@ func NoMethod(c *gin.Context) {
 	})
 }
 
-// Recovery turns a panic into a logged 500 Problem Details response.
+// Recovery turns a panic into a 500 Problem Details response and logs it with its stack trace.
 func Recovery() gin.HandlerFunc {
 	return gin.CustomRecoveryWithWriter(nil, func(c *gin.Context, recovered any) {
-		slog.Error("panic recovered", "error", recovered, "path", c.Request.URL.Path)
+		slog.Error("panic recovered",
+			"error", recovered,
+			"path", c.Request.URL.Path,
+			"stack", string(debug.Stack()),
+		)
 		WriteError(c, APIError{Status: http.StatusInternalServerError})
 	})
-}
-
-func errorChain(err error) string {
-	var parts []string
-	for current := err; current != nil; current = errors.Unwrap(current) {
-		parts = append(parts, current.Error())
-	}
-	return strings.Join(parts, ": ")
 }

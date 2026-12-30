@@ -60,25 +60,27 @@ Each layer has its own error type and converts into the one above:
 | Layer      | Type                                                  | Describes                                | Lives in                          |
 | ---------- | ----------------------------------------------------- | ---------------------------------------- | --------------------------------- |
 | Repository | `ErrNotFound`, `DatabaseError`                        | Technical failures: not found, database  | `internal/repositories/errors.go` |
-| Service    | `NotFoundError`, `ValidationError`, `RepositoryError` | Business failures: not found, validation | `internal/services/errors.go`     |
+| Service    | `NotFoundError`, `ValidationError`                    | Business failures: not found, validation | `internal/services/errors.go`     |
 | HTTP       | `APIError`                                            | Status code and response body            | `internal/api/errors.go`          |
 
 ```go
-// repository → service: wrap with services.WrapRepositoryError
-// (repositories.ErrNotFound becomes a services.NotFoundError)
-spell, err := repository.Find(id)
+// repository → service: the service translates repository errors itself
+campaign, err := repositories.FindCampaign(id)
+if errors.Is(err, repositories.ErrNotFound) {
+    return Campaign{}, &services.NotFoundError{Resource: fmt.Sprintf("campaign '%s'", id)}
+}
 if err != nil {
-    return services.WrapRepositoryError(err)
+    return Campaign{}, fmt.Errorf("finding campaign %s: %w", id, err)
 }
 
-// service → HTTP: translate and write with api.WriteServiceError
-func GetSpell(c *gin.Context) {
-    spell, err := services.GetSpell(c.Param("id"))
+// service → HTTP: api.WriteError translates service errors and writes them
+func GetCampaign(c *gin.Context) {
+    campaign, err := services.GetCampaign(c.Param("id"))
     if err != nil {
-        api.WriteServiceError(c, err)
+        api.WriteError(c, err)
         return
     }
-    c.JSON(http.StatusOK, spell)
+    c.JSON(http.StatusOK, campaign)
 }
 ```
 

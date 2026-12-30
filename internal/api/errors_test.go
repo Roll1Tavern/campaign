@@ -1,9 +1,12 @@
 package api_test
 
 import (
+	"bytes"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -91,5 +94,21 @@ func TestPanicIsRecoveredAsProblemDetails(t *testing.T) {
 	}
 	if body["detail"] != "An unexpected error occurred" {
 		t.Errorf("expected safe detail, got %v", body["detail"])
+	}
+}
+
+func TestPanicLogIncludesTheStackTrace(t *testing.T) {
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	engine := gin.New()
+	engine.Use(api.Recovery())
+	engine.GET("/boom", func(*gin.Context) { panic("boom") })
+	engine.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/boom", nil))
+
+	if !strings.Contains(logs.String(), "errors_test.go") {
+		t.Errorf("expected the log to include the stack trace, got %q", logs.String())
 	}
 }

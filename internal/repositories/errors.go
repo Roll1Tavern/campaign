@@ -12,7 +12,10 @@ type DatabaseError struct {
 }
 
 func (e *DatabaseError) Error() string {
-	return "database error"
+	if e.Err == nil {
+		return "database error"
+	}
+	return "database error: " + e.Err.Error()
 }
 
 func (e *DatabaseError) Unwrap() error {

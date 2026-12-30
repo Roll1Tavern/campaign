@@ -1,39 +1,23 @@
 package services_test
 
 import (
-	"errors"
 	"testing"
 
-	"github.com/Roll1Tavern/campaign/internal/repositories"
 	"github.com/Roll1Tavern/campaign/internal/services"
 )
 
-func TestRepositoryNotFoundBecomesServiceNotFound(t *testing.T) {
-	err := services.WrapRepositoryError(repositories.ErrNotFound)
+func TestNotFoundMessageNamesTheResource(t *testing.T) {
+	err := &services.NotFoundError{Resource: "campaign 'abc'"}
 
-	var notFound *services.NotFoundError
-	if !errors.As(err, &notFound) {
-		t.Fatalf("expected *services.NotFoundError, got %T", err)
-	}
-	if notFound.Error() != "resource not found" {
-		t.Errorf("expected 'resource not found', got %q", notFound.Error())
-	}
-	if !errors.Is(err, repositories.ErrNotFound) {
-		t.Error("expected the repository cause to stay in the chain")
+	if err.Error() != "campaign 'abc' not found" {
+		t.Errorf("expected \"campaign 'abc' not found\", got %q", err.Error())
 	}
 }
 
-func TestOtherRepositoryErrorsStayRepositoryErrors(t *testing.T) {
-	err := services.WrapRepositoryError(repositories.NewDatabaseError(errors.New("connection refused")))
+func TestValidationMessageIsTheGivenMessage(t *testing.T) {
+	err := &services.ValidationError{Message: "level must be between 0 and 9"}
 
-	var repoErr *services.RepositoryError
-	if !errors.As(err, &repoErr) {
-		t.Fatalf("expected *services.RepositoryError, got %T", err)
-	}
-}
-
-func TestWrapRepositoryErrorKeepsNil(t *testing.T) {
-	if err := services.WrapRepositoryError(nil); err != nil {
-		t.Errorf("expected nil, got %v", err)
+	if err.Error() != "level must be between 0 and 9" {
+		t.Errorf("unexpected message: %q", err.Error())
 	}
 }
