@@ -6,13 +6,20 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/gin-gonic/gin"
+
 	"github.com/Roll1Tavern/campaign/internal/api"
 )
+
+func init() {
+	gin.SetMode(gin.TestMode)
+}
 
 func renderError(t *testing.T, apiErr api.APIError) (int, string, map[string]any) {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	api.WriteError(rec, apiErr)
+	c, _ := gin.CreateTestContext(rec)
+	api.WriteError(c, apiErr)
 
 	var body map[string]any
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
@@ -23,7 +30,7 @@ func renderError(t *testing.T, apiErr api.APIError) (int, string, map[string]any
 }
 
 func TestNotFoundIsAProblemDetailsResponse(t *testing.T) {
-	status, contentType, body := renderError(t, api.NotFound("spell 'fire-bolt' not found"))
+	status, contentType, body := renderError(t, api.APIError{Status: http.StatusNotFound, Detail: "spell 'fire-bolt' not found"})
 
 	if status != http.StatusNotFound {
 		t.Errorf("expected status 404, got %d", status)
@@ -37,7 +44,7 @@ func TestNotFoundIsAProblemDetailsResponse(t *testing.T) {
 }
 
 func TestBadRequestMapsTo400(t *testing.T) {
-	status, _, body := renderError(t, api.BadRequest("invalid level"))
+	status, _, body := renderError(t, api.APIError{Status: http.StatusBadRequest, Detail: "invalid level"})
 
 	if status != http.StatusBadRequest {
 		t.Errorf("expected status 400, got %d", status)
@@ -51,13 +58,36 @@ func TestBadRequestMapsTo400(t *testing.T) {
 }
 
 func TestInternalErrorHidesTheCause(t *testing.T) {
-	status, _, body := renderError(t, api.Internal("db password leaked"))
+	status, _, body := renderError(t, api.APIError{Status: http.StatusInternalServerError, Detail: "db password leaked"})
 
 	if status != http.StatusInternalServerError {
 		t.Errorf("expected status 500, got %d", status)
 	}
 	if body["title"] != "Internal Server Error" {
 		t.Errorf("expected title 'Internal Server Error', got %v", body["title"])
+	}
+	if body["detail"] != "An unexpected error occurred" {
+		t.Errorf("expected safe detail, got %v", body["detail"])
+	}
+}
+
+func TestPanicIsRecoveredAsProblemDetails(t *testing.T) {
+	engine := gin.New()
+	engine.Use(api.Recovery())
+	engine.GET("/boom", func(*gin.Context) { panic("db password leaked") })
+
+	rec := httptest.NewRecorder()
+	engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/boom", nil))
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("expected status 500, got %d", rec.Code)
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "application/problem+json" {
+		t.Errorf("expected application/problem+json, got %q", ct)
+	}
+	var body map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("failed to decode JSON body: %v", err)
 	}
 	if body["detail"] != "An unexpected error occurred" {
 		t.Errorf("expected safe detail, got %v", body["detail"])

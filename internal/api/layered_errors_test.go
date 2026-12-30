@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/gin-gonic/gin"
+
 	"github.com/Roll1Tavern/campaign/internal/api"
 	"github.com/Roll1Tavern/campaign/internal/repositories"
 	"github.com/Roll1Tavern/campaign/internal/services"
@@ -19,7 +21,8 @@ func databaseFailure() error {
 func respond(t *testing.T, err error) (int, map[string]any) {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	api.WriteServiceError(rec, err)
+	c, _ := gin.CreateTestContext(rec)
+	api.WriteServiceError(c, err)
 
 	var body map[string]any
 	if decodeErr := json.Unmarshal(rec.Body.Bytes(), &body); decodeErr != nil {

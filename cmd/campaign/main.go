@@ -1,20 +1,25 @@
 package main
 
 import (
+	"context"
 	"log/slog"
-	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/gin-gonic/gin"
 
 	"github.com/Roll1Tavern/campaign/internal/config"
 	"github.com/Roll1Tavern/campaign/internal/router"
+	"github.com/Roll1Tavern/campaign/internal/server"
 )
 
 func main() {
-	level := parseLogLevel(os.Getenv("LOG_LEVEL"))
-	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{
-		Level: level,
-	}))
-	slog.SetDefault(logger)
+	level, levelErr := config.ParseLogLevel(os.Getenv("LOG_LEVEL"))
+	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: level})))
+	if levelErr != nil {
+		slog.Warn("falling back to info log level", "error", levelErr)
+	}
 
 	cfg, err := config.LoadFromEnv()
 	if err != nil {
@@ -22,21 +27,17 @@ func main() {
 		os.Exit(1)
 	}
 
-	slog.Info("campaign listening", "address", cfg.Address())
+	if os.Getenv(gin.EnvGinMode) == "" {
+		gin.SetMode(gin.ReleaseMode)
+	}
 
-	if err := http.ListenAndServe(cfg.Address(), router.New()); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	slog.Info("campaign listening", "address", cfg.Address())
+	if err := server.Run(ctx, server.New(cfg.Address(), router.New())); err != nil {
 		slog.Error("server error", "error", err)
 		os.Exit(1)
 	}
-}
-
-func parseLogLevel(raw string) slog.Level {
-	if raw == "" {
-		return slog.LevelInfo
-	}
-	var level slog.Level
-	if err := level.UnmarshalText([]byte(raw)); err != nil {
-		return slog.LevelInfo
-	}
-	return level
+	slog.Info("campaign stopped")
 }

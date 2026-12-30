@@ -4,25 +4,22 @@ package services
 import (
 	"errors"
 	"fmt"
-)
 
-// Sentinel errors raised by the business logic layer.
-var (
-	ErrNotFound   = errors.New("not found")
-	ErrValidation = errors.New("validation error")
+	"github.com/Roll1Tavern/campaign/internal/repositories"
 )
 
 // NotFoundError reports that a domain resource does not exist.
 type NotFoundError struct {
 	Resource string
+	Err      error
 }
 
 func (e *NotFoundError) Error() string {
 	return fmt.Sprintf("%s not found", e.Resource)
 }
 
-func (e *NotFoundError) Is(target error) bool {
-	return target == ErrNotFound
+func (e *NotFoundError) Unwrap() error {
+	return e.Err
 }
 
 // ValidationError reports invalid input or a broken business rule.
@@ -32,10 +29,6 @@ type ValidationError struct {
 
 func (e *ValidationError) Error() string {
 	return e.Message
-}
-
-func (e *ValidationError) Is(target error) bool {
-	return target == ErrValidation
 }
 
 // RepositoryError wraps an error returned by the repository layer while keeping its cause.
@@ -51,11 +44,15 @@ func (e *RepositoryError) Unwrap() error {
 	return e.Err
 }
 
-// WrapRepositoryError converts a repository error into a service-layer RepositoryError.
-// If err is nil, it returns nil.
+// WrapRepositoryError converts a repository error into a service-layer error:
+// repositories.ErrNotFound becomes a NotFoundError, anything else a RepositoryError.
+// The original error stays in the chain. If err is nil, it returns nil.
 func WrapRepositoryError(err error) error {
 	if err == nil {
 		return nil
+	}
+	if errors.Is(err, repositories.ErrNotFound) {
+		return &NotFoundError{Resource: "resource", Err: err}
 	}
 	return &RepositoryError{Err: err}
 }

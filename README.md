@@ -22,6 +22,8 @@ Environment variables:
 | -------- | --------- | ------------------------------------ |
 | `HOST`   | `0.0.0.0` | Address the HTTP server binds to     |
 | `PORT`   | `8081`    | Port the HTTP server listens on      |
+| `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`; invalid values fall back to `info` with a warning |
+| `GIN_MODE` | `release` | Gin mode: `release`, `debug` or `test` |
 
 ## Checks
 
@@ -37,9 +39,10 @@ go test ./...
 
 ```
 cmd/campaign/
-└── main.go           # reads config and starts the server
+└── main.go           # reads config, starts the server, shuts down on SIGINT/SIGTERM
 internal/
-├── router/           # registers routes and wires the layers together
+├── router/           # Gin engine: routes, middleware and wiring between layers
+├── server/           # http.Server with timeouts and graceful shutdown
 ├── config/           # environment configuration
 ├── api/              # APIError, rendered as Problem Details (RFC 9457)
 ├── controllers/      # HTTP handlers, grouped by request, not by table
@@ -48,7 +51,7 @@ internal/
 └── models/           # data structures, one per domain
 ```
 
-A request flows `router → controller → service(s) → repository`. A controller may call several services to build a full response. `GET /health` is the reference example of the flow.
+HTTP is handled with [Gin](https://gin-gonic.com/). A request flows `router → controller → service(s) → repository`. A controller may call several services to build a full response. `GET /health` is the reference example of the flow.
 
 ### Errors
 
@@ -56,26 +59,26 @@ Each layer has its own error type and converts into the one above:
 
 | Layer      | Type                                                  | Describes                                | Lives in                          |
 | ---------- | ----------------------------------------------------- | ---------------------------------------- | --------------------------------- |
-| Repository | `ErrNotFound`, `ErrDatabase`, `DatabaseError`         | Technical failures: not found, database  | `internal/repositories/errors.go` |
+| Repository | `ErrNotFound`, `DatabaseError`                        | Technical failures: not found, database  | `internal/repositories/errors.go` |
 | Service    | `NotFoundError`, `ValidationError`, `RepositoryError` | Business failures: not found, validation | `internal/services/errors.go`     |
 | HTTP       | `APIError`                                            | Status code and response body            | `internal/api/errors.go`          |
 
 ```go
 // repository → service: wrap with services.WrapRepositoryError
+// (repositories.ErrNotFound becomes a services.NotFoundError)
 spell, err := repository.Find(id)
 if err != nil {
     return services.WrapRepositoryError(err)
 }
 
 // service → HTTP: translate and write with api.WriteServiceError
-func GetSpell(w http.ResponseWriter, r *http.Request) {
-    spell, err := services.GetSpell(r.PathValue("id"))
+func GetSpell(c *gin.Context) {
+    spell, err := services.GetSpell(c.Param("id"))
     if err != nil {
-        api.WriteServiceError(w, err)
+        api.WriteServiceError(c, err)
         return
     }
-    w.Header().Set("Content-Type", "application/json")
-    _ = json.NewEncoder(w).Encode(spell)
+    c.JSON(http.StatusOK, spell)
 }
 ```
 
@@ -84,5 +87,7 @@ func GetSpell(w http.ResponseWriter, r *http.Request) {
 ```json
 { "type": "about:blank", "title": "Not Found", "status": 404, "detail": "spell 'fire-bolt' not found" }
 ```
+
+Unknown routes (404), unsupported methods (405) and recovered panics (500) are rendered the same way. The `api` package only knows service errors: repository errors always go through the service layer first.
 
 Internal failures are logged with their full cause chain and returned to the client as a generic 500, so database details never leak. Logs use `log/slog`; the default level is `info`; set `LOG_LEVEL` (for example `LOG_LEVEL=debug`) to change it.
