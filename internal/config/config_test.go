@@ -1,6 +1,7 @@
 package config
 
 import (
+	"log/slog"
 	"os"
 	"testing"
 )
@@ -55,5 +56,40 @@ func TestRejectsPortThatIsNotANumber(t *testing.T) {
 	want := "PORT must be a number between 0 and 65535, got 'abc'"
 	if err.Error() != want {
 		t.Errorf("expected error %q, got %q", want, err.Error())
+	}
+}
+
+func TestEmptyPortFallsBackToDefault(t *testing.T) {
+	t.Setenv("PORT", "")
+
+	cfg, err := LoadFromEnv()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cfg.Port != 8081 {
+		t.Errorf("expected port 8081, got %d", cfg.Port)
+	}
+}
+
+func TestParseLogLevel(t *testing.T) {
+	cases := []struct {
+		raw     string
+		want    slog.Level
+		wantErr bool
+	}{
+		{raw: "", want: slog.LevelInfo},
+		{raw: "debug", want: slog.LevelDebug},
+		{raw: "WARN", want: slog.LevelWarn},
+		{raw: "verbose", want: slog.LevelInfo, wantErr: true},
+	}
+
+	for _, tc := range cases {
+		got, err := ParseLogLevel(tc.raw)
+		if (err != nil) != tc.wantErr {
+			t.Errorf("ParseLogLevel(%q) error = %v, wantErr %v", tc.raw, err, tc.wantErr)
+		}
+		if got != tc.want {
+			t.Errorf("ParseLogLevel(%q) = %v, want %v", tc.raw, got, tc.want)
+		}
 	}
 }

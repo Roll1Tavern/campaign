@@ -3,14 +3,14 @@
 package controllers
 
 import (
-	"encoding/json"
 	"net/http"
+
+	"github.com/gin-gonic/gin"
 
 	"github.com/Roll1Tavern/campaign/internal/services"
 )
 
 // GetHealth handles GET /health.
-func GetHealth(w http.ResponseWriter, _ *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(services.CheckHealth())
+func GetHealth(c *gin.Context) {
+	c.JSON(http.StatusOK, services.CheckHealth())
 }

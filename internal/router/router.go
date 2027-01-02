@@ -2,14 +2,37 @@
 package router
 
 import (
-	"net/http"
+	"log/slog"
+	"time"
 
+	"github.com/gin-gonic/gin"
+
+	"github.com/Roll1Tavern/campaign/internal/api"
 	"github.com/Roll1Tavern/campaign/internal/controllers"
 )
 
 // New returns the application's HTTP handler with all routes registered.
-func New() http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /health", controllers.GetHealth)
-	return mux
+func New() *gin.Engine {
+	engine := gin.New()
+	engine.HandleMethodNotAllowed = true
+	engine.Use(requestLogger(), api.Recovery())
+	engine.NoRoute(api.NoRoute)
+	engine.NoMethod(api.NoMethod)
+
+	engine.GET("/health", controllers.GetHealth)
+
+	return engine
+}
+
+func requestLogger() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		start := time.Now()
+		c.Next()
+		slog.Info("request",
+			"method", c.Request.Method,
+			"path", c.Request.URL.Path,
+			"status", c.Writer.Status(),
+			"duration", time.Since(start),
+		)
+	}
 }
